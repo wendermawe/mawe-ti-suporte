@@ -20,6 +20,8 @@ Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -32,10 +34,10 @@ Source: "..\SignOutput\MAWE-TI-Suporte-Rapido.exe"; DestDir: "{app}"; Flags: ign
 Source: "..\res\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autodesktop}\{#AppName}"; Filename: "{commonpf}\RustDesk\rustdesk.exe"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
-Name: "{group}\{#AppName}"; Filename: "{commonpf}\RustDesk\rustdesk.exe"; IconFilename: "{app}\icon.ico"
+Name: "{autodesktop}\{#AppName}"; Filename: "{commonpf64}\RustDesk\rustdesk.exe"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
+Name: "{group}\{#AppName}"; Filename: "{commonpf64}\RustDesk\rustdesk.exe"; IconFilename: "{app}\icon.ico"
 
 [Run]
 Filename: "{app}\MAWE-TI-Suporte-Rapido.exe"; Parameters: "--silent-install"; StatusMsg: "Instalando serviço MAWE TI Suporte..."; Flags: runhidden waituntilterminated
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Start-Sleep -Seconds 5; & 'C:\Program Files\RustDesk\rustdesk.exe' --password 'MAWE@mawe'; Start-Sleep -Seconds 2"""; StatusMsg: "Aplicando credenciais corporativas MAWE TI..."; Flags: runhidden waituntilterminated
-Filename: "{commonpf}\RustDesk\rustdesk.exe"; Description: "Abrir {#AppName} agora"; Flags: nowait postinstall skipifsilent
+Filename: "{commonpf64}\RustDesk\rustdesk.exe"; Description: "Abrir {#AppName} agora"; Flags: nowait postinstall skipifsilent
