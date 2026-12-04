@@ -37,5 +37,5 @@ Name: "{group}\{#AppName}"; Filename: "{commonpf}\RustDesk\rustdesk.exe"; IconFi
 
 [Run]
 Filename: "{app}\MAWE-TI-Suporte-Rapido.exe"; Parameters: "--silent-install"; StatusMsg: "Instalando serviço MAWE TI Suporte..."; Flags: runhidden waituntilterminated
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Start-Sleep -Seconds 5; $rd='C:\Program Files\RustDesk\rustdesk.exe'; if (Test-Path $rd) { & $rd --password 'MAWE@mawe'; Start-Sleep -Seconds 2 }"""; StatusMsg: "Aplicando credenciais corporativas MAWE TI..."; Flags: runhidden waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Start-Sleep -Seconds 5; & 'C:\Program Files\RustDesk\rustdesk.exe' --password 'MAWE@mawe'; Start-Sleep -Seconds 2"""; StatusMsg: "Aplicando credenciais corporativas MAWE TI..."; Flags: runhidden waituntilterminated
 Filename: "{commonpf}\RustDesk\rustdesk.exe"; Description: "Abrir {#AppName} agora"; Flags: nowait postinstall skipifsilent
