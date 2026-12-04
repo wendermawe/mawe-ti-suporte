@@ -47,6 +47,18 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Patch hbb_common with MAWE TI server, key and API
+        shell: pwsh
+        run: |
+          $cfg = "libs/hbb_common/src/config.rs"
+          if (-not (Test-Path $cfg)) { throw "config.rs nao encontrado!" }
+          $txt = Get-Content $cfg -Raw
+          $txt = $txt -replace 'pub const RENDEZVOUS_SERVERS: &\[&str\] = &\[[^\]]+\];', 'pub const RENDEZVOUS_SERVERS: &[&str] = &["suporte.mawe.com.br"];'
+          $txt = $txt -replace 'pub const RS_PUB_KEY: &str = "[^"]+";', 'pub const RS_PUB_KEY: &str = "a0wcKOCtH6w6eAEwkVuavjMXgwjRrf76RqRrXtPzK8I=";'
+          $txt = $txt -replace 'pub const API_SERVER: &str = "[^"]*";', 'pub const API_SERVER: &str = "https://rustdesk-api.mawe.com.br";'
+          Set-Content -Path $cfg -Value $txt -Encoding UTF8
+          Select-String -Path $cfg -Pattern "RENDEZVOUS_SERVERS|RS_PUB_KEY|API_SERVER" | Select-Object -First 6
+
       - name: Restore bridge files
         uses: actions/download-artifact@v4
         with:
@@ -136,20 +148,34 @@ jobs:
           name: topmostwindow-artifacts-x64
           path: "./rustdesk"
 
-      - name: Build self-extracting MAWE-TI-Suporte-1.5.3-x64.exe
-        shell: bash
+      - name: Build self-extracting MAWE-TI-Suporte-Rapido.exe and MSP Installer
+        shell: pwsh
         run: |
-          sed -i '/dpiAware/d' res/manifest.xml
-          pushd ./libs/portable
+          $manifest = Get-Content "res/manifest.xml" | Where-Object { $_ -notmatch "dpiAware" }
+          Set-Content "res/manifest.xml" $manifest
+          Push-Location ./libs/portable
           pip3 install -r requirements.txt
           python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
-          popd
-          mkdir -p ./SignOutput
-          mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/MAWE-TI-Suporte-${{ env.VERSION }}-x64.exe
+          Pop-Location
+          New-Item -ItemType Directory -Force -Path "./SignOutput" | Out-Null
+          Move-Item -Force ./target/release/rustdesk-portable-packer.exe ./SignOutput/MAWE-TI-Suporte-Rapido.exe
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $p = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $p) { $iscc = $p }
+          } else { $iscc = $iscc.Source }
+          if ($iscc) {
+            & $iscc "installer/mawe-ti-suporte-msp.iss"
+          } else {
+            Write-Warning "ISCC.exe nao encontrado."
+          }
+          Get-ChildItem "./SignOutput" -File
 
-      - name: Publicar Artefato (MAWE-TI-Suporte-1.5.3-x64.exe)
+      - name: Publicar Artefatos (Site + Instalador MSP)
         uses: actions/upload-artifact@v4
         with:
-          name: MAWE-TI-Suporte-Windows-x64
-          path: ./SignOutput/MAWE-TI-Suporte-${{ env.VERSION }}-x64.exe
+          name: MAWE-TI-Suporte-Release
+          path: |
+            ./SignOutput/MAWE-TI-Suporte-Rapido.exe
+            ./SignOutput/Setup-MAWE-TI-Suporte-MSP.exe
           retention-days: 90
