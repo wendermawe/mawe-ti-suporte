@@ -4,6 +4,12 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      incoming_only:
+        description: 'Gerar versao Cliente Compacta (somente recebe conexao)'
+        required: false
+        default: true
+        type: boolean
 
 env:
   SCITER_RUST_VERSION: "1.75"
@@ -49,6 +55,8 @@ jobs:
 
       - name: Patch hbb_common with MAWE TI server, key and API
         shell: pwsh
+        env:
+          INCOMING_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.incoming_only || true }}
         run: |
           $cfg = "libs/hbb_common/src/config.rs"
           if (-not (Test-Path $cfg)) { throw "config.rs nao encontrado!" }
@@ -58,6 +66,22 @@ jobs:
           $txt = $txt -replace 'pub const API_SERVER: &str = "[^"]*";', 'pub const API_SERVER: &str = "https://rustdesk-api.mawe.com.br";'
           Set-Content -Path $cfg -Value $txt -Encoding UTF8
           Select-String -Path $cfg -Pattern "RENDEZVOUS_SERVERS|RS_PUB_KEY|API_SERVER" | Select-Object -First 6
+
+          if ($env:INCOMING_ONLY -eq "true") {
+            Write-Host "Ativando modo CLIENTE COMPACTO (is_incoming_only = true)..."
+            $ffi = "src/flutter_ffi.rs"
+            $ft = (Get-Content $ffi -Raw) -replace 'SyncReturn\(config::is_incoming_only\(\)\)', 'SyncReturn(true)'
+            Set-Content -Path $ffi -Value $ft -Encoding UTF8
+            $ui = "src/ui.rs"
+            $ut = (Get-Content $ui -Raw) -replace 'hbb_common::config::is_incoming_only\(\)', 'true'
+            Set-Content -Path $ui -Value $ut -Encoding UTF8
+            $cl = "src/client.rs"
+            $ct = (Get-Content $cl -Raw) -replace 'config::is_incoming_only\(\)', 'true'
+            Set-Content -Path $cl -Value $ct -Encoding UTF8
+            Select-String -Path $ffi -Pattern "is_incoming_only" -Context 0,2
+          } else {
+            Write-Host "Compilando versao TECNICO COMPLETA (is_incoming_only = false)..."
+          }
 
       - name: Restore bridge files
         uses: actions/download-artifact@v4
