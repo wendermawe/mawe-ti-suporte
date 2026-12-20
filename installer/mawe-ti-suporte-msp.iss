@@ -1,5 +1,5 @@
 #define AppName "MAWE TI Suporte"
-#define AppVersion "1.5.3"
+#define AppVersion "1.5.5"
 #define AppPublisher "MAWE TI - mawe.com.br"
 #define AppURL "https://mawe.com.br/"
 
