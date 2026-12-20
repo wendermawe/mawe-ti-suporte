@@ -1,0 +1,184 @@
+name: Build MAWE TI Suporte TECNICO (Windows x64)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/mawe-windows-tecnico.yml'
+      - 'installer/mawe-ti-suporte-tecnico.iss'
+  workflow_dispatch:
+
+env:
+  SCITER_RUST_VERSION: "1.75"
+  RUST_VERSION: "1.75"
+  LLVM_VERSION: "15.0.6"
+  FLUTTER_VERSION: "3.24.5"
+  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  VERSION: "1.5.5"
+  RENDEZVOUS_SERVER: "suporte.mawe.com.br"
+  RS_PUB_KEY: "a0wcKOCtH6w6eAEwkVuavjMXgwjRrf76RqRrXtPzK8I="
+  API_SERVER: "https://rustdesk-api.mawe.com.br"
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  build-RustDeskTempTopMostWindow:
+    uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
+    with:
+      upload-artifact: true
+      target: windows-2022
+      configuration: Release
+      platform: x64
+      target_version: Windows10
+
+  build-mawe-ti-suporte-tecnico:
+    name: MAWE TI Suporte TECNICO (Windows x64)
+    needs: [build-RustDeskTempTopMostWindow, generate-bridge]
+    runs-on: windows-2022
+    steps:
+      - name: Export GitHub Actions cache environment variables
+        uses: actions/github-script@v6
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - name: Checkout MAWE TI Suporte
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Patch hbb_common with MAWE TI server, key and API (Versao TECNICO Completa)
+        shell: pwsh
+        run: |
+          $cfg = "libs/hbb_common/src/config.rs"
+          if (-not (Test-Path $cfg)) { throw "config.rs nao encontrado!" }
+          $txt = Get-Content $cfg -Raw
+          $txt = $txt -replace 'pub const RENDEZVOUS_SERVERS: &\[&str\] = &\[[^\]]+\];', 'pub const RENDEZVOUS_SERVERS: &[&str] = &["suporte.mawe.com.br"];'
+          $txt = $txt -replace 'pub const RS_PUB_KEY: &str = "[^"]+";', 'pub const RS_PUB_KEY: &str = "a0wcKOCtH6w6eAEwkVuavjMXgwjRrf76RqRrXtPzK8I=";'
+          $txt = $txt -replace 'pub const API_SERVER: &str = "[^"]*";', 'pub const API_SERVER: &str = "https://rustdesk-api.mawe.com.br";'
+          Set-Content -Path $cfg -Value $txt -Encoding UTF8
+          Select-String -Path $cfg -Pattern "RENDEZVOUS_SERVERS|RS_PUB_KEY|API_SERVER" | Select-Object -First 6
+          Write-Host "Compilando versao TECNICO COMPLETA (is_incoming_only = false)..."
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: x64
+
+      - name: Replace engine with RustDesk custom Flutter engine
+        run: |
+          $flutterRoot = Split-Path -Parent (Split-Path -Parent (Get-Command flutter.bat).Source)
+          flutter doctor -v
+          flutter precache --windows
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release -Force
+          $dest = Join-Path $flutterRoot "bin\cache\artifacts\engine\windows-x64-release"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item -Path "windows-x64-release\*" -Destination $dest -Recurse -Force
+
+      - name: Patch Flutter 3.24.5
+        shell: bash
+        run: |
+          FLUTTER_ROOT=$(dirname $(dirname $(which flutter)))
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff "$FLUTTER_ROOT/"
+          cd "$FLUTTER_ROOT"
+          git apply --check flutter_3.24.4_dropdown_menu_enableFilter.diff && git apply flutter_3.24.4_dropdown_menu_enableFilter.diff || true
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.SCITER_RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: windows-2022
+
+      - name: Setup vcpkg with GitHub Actions binary cache
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Install vcpkg dependencies
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        shell: bash
+        run: |
+          $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Build MAWE TI Suporte TECNICO (Rust + Flutter)
+        run: |
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          mv ./flutter/build/windows/x64/runner/Release ./rustdesk
+
+          Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          Expand-Archive usbmmidd_v2.zip -DestinationPath .
+          Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+          Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
+          mv -Force .\usbmmidd_v2 ./rustdesk
+
+      - name: Find Runner.res
+        continue-on-error: true
+        shell: bash
+        run: |
+          runner_res=$(find . -name "Runner.res")
+          if [ -n "$runner_res" ]; then
+            cp "$runner_res" ./libs/portable/Runner.res
+          fi
+
+      - name: Download RustDeskTempTopMostWindow artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: topmostwindow-artifacts-x64
+          path: "./rustdesk"
+
+      - name: Build MAWE-TI-Suporte-TECNICO.exe and Setup-MAWE-TI-Suporte-TECNICO.exe
+        shell: pwsh
+        run: |
+          $manifest = Get-Content "res/manifest.xml" | Where-Object { $_ -notmatch "dpiAware" }
+          Set-Content "res/manifest.xml" $manifest
+          Push-Location ./libs/portable
+          pip3 install -r requirements.txt
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          Pop-Location
+          New-Item -ItemType Directory -Force -Path "./SignOutput" | Out-Null
+          Move-Item -Force ./target/release/rustdesk-portable-packer.exe ./SignOutput/MAWE-TI-Suporte-TECNICO.exe
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $p = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $p) { $iscc = $p }
+          } else { $iscc = $iscc.Source }
+          if ($iscc) {
+            & $iscc "installer/mawe-ti-suporte-tecnico.iss"
+          } else {
+            Write-Warning "ISCC.exe nao encontrado."
+          }
+          Get-ChildItem "./SignOutput" -File
+
+      - name: Publicar Artefato TECNICO (1.5.5)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MAWE-TI-Suporte-TECNICO-Release
+          path: |
+            ./SignOutput/MAWE-TI-Suporte-TECNICO.exe
+            ./SignOutput/Setup-MAWE-TI-Suporte-TECNICO.exe
+          retention-days: 90
